@@ -20,6 +20,7 @@ import { asList, choiceOf, kindName, minyanOf, readPoll } from "./match.js";
 import { asksForLunch, claimLunch, lunchReply } from "./lunch.js";
 import { gapBetweenReplies, lingerDelay, readDelay, thinkDelay, typingPlan } from "./human.js";
 import { hasToken, lockActive } from "./safety.js";
+import { watchWebLunches } from "./web-lunch.js";
 
 const GROUP = (process.env.WA_GROUP || "minyan").toLowerCase();
 const PHONE = (process.env.WA_PHONE || "").replace(/\D/g, "");
@@ -334,5 +335,11 @@ async function start() {
 }
 
 status({ state: "starting" });
+// Lunches asked for on the website: no WhatsApp involved, so this runs whether or not the bot
+// is linked. The phone number comes from the person's Google sign-in. (The local test has no
+// sign-in accounts, so there it reads a test number from the request.)
+watchWebLunches(db, async (uid) => (EMULATOR
+  ? (await db.ref(`lunchRequests/${uid}/testPhone`).get()).val()
+  : (await getAuth().getUser(uid).catch(() => null))?.phoneNumber || null), log);
 start().catch((e) => { log.error(e, "start"); process.exit(1); });
 process.on("unhandledRejection", (e) => log.error(e, "unhandled"));

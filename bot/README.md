@@ -52,6 +52,12 @@ same code). Someone with a free lunch messages the bot **lunch** (or "free lunch
   minutes; asking again in that time resends the same one.
 - With no lunch waiting, it says how many more minyanim until the next one.
 
+**On the website too:** uclaminyan.com/lunch — sign in with the phone number you use for
+WhatsApp (Google texts a code), press "Get my free lunch", get the same ticket. The page asks at
+`/lunchRequests/{account}` and the bot's process answers (`web-lunch.js`); this doesn't use
+WhatsApp, so it works even while the bot isn't linked. It counts the lunches recorded under
+that phone's WhatsApp votes, or the site account.
+
 The bot answers nothing else, and only new messages (never old ones it reads when linking).
 
 **Staying linked.** WhatsApp removes a linked device that "reaches out" from a newer account:
