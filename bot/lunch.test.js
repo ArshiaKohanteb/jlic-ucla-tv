@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { asksForLunch, claimLunch, lunchReply, TICKET_MINUTES } from "./lunch.js";
+import { asksForLunch, claimAny, claimLunch, lunchReply, TICKET_MINUTES } from "./lunch.js";
 
 // A tiny stand-in for the Firebase database: ref(path).get/set/transaction on a plain object.
 function fakeDb(data) {
@@ -69,6 +69,21 @@ test("claiming lunches", async () => {
 
   // Someone the bot has never seen.
   assert.match(lunchReply(await claimLunch(db, "wa_new", noon), () => 0), /don't see any minyanim/);
+});
+
+test("someone under two keys (WhatsApp number and site account)", async () => {
+  const noon = Date.parse("2026-11-24T12:00:00-08:00");
+  // Extra lunches under the number; the site account has nothing yet.
+  const db = fakeDb({ ...minyanDays([]), lunches: { wa_me: { used: 2, name: "Etai T.", extra: 3 } } });
+  const r = await claimAny(db, ["uid_me", "wa_me"], noon);
+  assert.ok(r.ticket);
+  assert.equal(r.left, 0);
+  assert.equal(db.data.lunches.wa_me.used, 3);
+  assert.equal(db.data.lunches.uid_me, undefined);
+  // None left anywhere: the reason comes from the key that has a record.
+  const none = await claimAny(db, ["uid_me", "wa_me"], noon + 30 * 60_000);
+  assert.equal(none.ticket, undefined);
+  assert.ok(none.row);
 });
 
 test("extra lunches on top of the ones earned", async () => {

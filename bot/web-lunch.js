@@ -5,7 +5,7 @@
 // It runs in the bot's process but doesn't use WhatsApp at all, so it keeps working even
 // while the bot isn't linked. The phone number comes from Google's sign-in, never the page.
 import { createHash } from "node:crypto";
-import { claimLunch, lunchReply } from "./lunch.js";
+import { claimAny, lunchReply } from "./lunch.js";
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
@@ -19,13 +19,8 @@ export const keysFor = (uid, phone) => {
 // Uses up a lunch under whichever key has one; otherwise says why not.
 export async function webLunch(db, uid, phone, now = Date.now()) {
   if (!phone) return { message: "Sign in with your phone number to get your lunch." };
-  let best = null;
-  for (const key of keysFor(uid, phone)) {
-    const r = await claimLunch(db, key, now);
-    if (r.ticket) return { ticket: r.ticket, left: r.left };
-    if (!best || (!best.row && r.row)) best = r;
-  }
-  return { message: lunchReply(best || {}, () => 0) };
+  const r = await claimAny(db, keysFor(uid, phone), now);
+  return r.ticket ? { ticket: r.ticket, left: r.left } : { message: lunchReply(r, () => 0) };
 }
 
 // Watches for requests and answers each one once.

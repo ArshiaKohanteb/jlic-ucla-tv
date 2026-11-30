@@ -23,6 +23,19 @@ export async function lunchRow(db, key, today = dayKey()) {
   return lunchBoard(buildStats(log, today).board, lunches || {}).find((r) => r.key === key) || null;
 }
 
+// Someone can be under more than one key: their WhatsApp number (how votes were recorded
+// before they had a site account) and their site account. Uses a lunch from whichever has
+// one; otherwise the result that best says why not.
+export async function claimAny(db, keys, now = Date.now()) {
+  let best = null;
+  for (const key of [...new Set(keys.filter(Boolean))]) {
+    const r = await claimLunch(db, key, now);
+    if (r.ticket) return r;
+    if (!best || (!best.row && r.row)) best = r;
+  }
+  return best || {};
+}
+
 // Uses up one lunch and makes a ticket, or says why not. Asking again while a ticket is
 // still good sends the same ticket instead of using another lunch.
 export async function claimLunch(db, key, now = Date.now()) {
