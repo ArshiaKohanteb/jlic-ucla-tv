@@ -17,7 +17,7 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 import { useDbAuthState } from "./auth.js";
 import { asList, choiceOf, kindName, minyanOf, readPoll } from "./match.js";
-import { asksForLunch, claimLunch, lunchReply } from "./lunch.js";
+import { asksForLunch, claimAny, lunchReply } from "./lunch.js";
 import { gapBetweenReplies, lingerDelay, readDelay, thinkDelay, typingPlan } from "./human.js";
 import { hasToken, lockActive } from "./safety.js";
 import { watchWebLunches } from "./web-lunch.js";
@@ -156,7 +156,9 @@ async function personOf(sock, jids) {
   const dir = await directory();
   const uid = pn ? dir.byPhone.get(digits(pn)) : null;
   const user = uid ? dir.users[uid] : null;
-  return { key: uid || "wa_" + sha(digits(pn || lid || jids[0])).slice(0, 16), uid, user };
+  const numberKey = "wa_" + sha(digits(pn || lid || jids[0])).slice(0, 16);
+  // keys: everywhere this person's minyanim and lunches can be (see claimAny in lunch.js).
+  return { key: uid || numberKey, keys: [uid, numberKey].filter(Boolean), uid, user };
 }
 
 // A direct message. The bot only answers "lunch"/"meal" (see lunch.js) and ignores the rest.
@@ -177,7 +179,7 @@ async function onDirect(sock, msg, content) {
   const text = content.conversation || content.extendedTextMessage?.text || "";
   if (!asksForLunch(text)) return;
   const jid = msg.key.remoteJid;
-  const { key } = await personOf(sock, [jid, msg.key.remoteJidAlt].filter(Boolean).map(jidNormalizedUser));
+  const { key, keys } = await personOf(sock, [jid, msg.key.remoteJidAlt].filter(Boolean).map(jidNormalizedUser));
   if (Date.now() - (lastReply.get(key) || 0) < 60_000) return log.info({ name: msg.pushName }, "lunch request again within a minute; not answering");
   lastReply.set(key, Date.now());
 
@@ -195,7 +197,7 @@ async function onDirect(sock, msg, content) {
         lastReply.delete(key);
         return log.warn({ name: msg.pushName }, "no privacy token from this person yet; not replying (they can ask again, or get one reply from the phone first)");
       }
-      const result = await claimLunch(db, key);
+      const result = await claimAny(db, keys);
       const reply = lunchReply(result);
       await sock.sendPresenceUpdate("available").catch(() => {});
       await sock.readMessages([msg.key]).catch(() => {});
