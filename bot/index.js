@@ -12,7 +12,7 @@ import { getDatabase, ServerValue } from "firebase-admin/database";
 import { getAuth } from "firebase-admin/auth";
 import pino from "pino";
 import makeWASocket, {
-  Browsers, DisconnectReason, decryptPollVote, fetchLatestBaileysVersion,
+  Browsers, DisconnectReason, decryptPollVote, fetchLatestBaileysVersion, fetchLatestWaWebVersion,
   isJidGroup, isLidUser, isPnUser, jidNormalizedUser, normalizeMessageContent,
 } from "@whiskeysockets/baileys";
 import { useDbAuthState } from "./auth.js";
@@ -281,13 +281,16 @@ async function handle(sock, msg, fresh = false) {
 
 async function start() {
   const auth = await useDbAuthState(db);
-  const { version } = await fetchLatestBaileysVersion().catch(() => ({}));
+  // Say we're the WhatsApp Web version that's live right now (WhatsApp turns away outdated
+  // clients when linking). Fall back to the library's list, then its built-in version.
+  const { version } = await fetchLatestWaWebVersion().catch(() => null) || await fetchLatestBaileysVersion().catch(() => ({}));
+  log.info({ version: version?.join(".") }, "WhatsApp Web version");
   const sock = makeWASocket({
     auth: auth.state,
     version,
     logger: quiet,
-    // Shows up like WhatsApp Desktop on a Mac, the most ordinary linked device.
-    browser: Browsers.macOS("Desktop"),
+    // Shows up as WhatsApp Web in Chrome on a Mac, matching the version above.
+    browser: Browsers.macOS("Chrome"),
     markOnlineOnConnect: false,
     syncFullHistory: false,
     getMessage: async () => undefined,
