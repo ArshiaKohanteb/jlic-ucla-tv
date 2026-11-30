@@ -13,6 +13,8 @@ import { get, ref, set, onValue } from "firebase/database";
 import { getAuth, onAuthStateChanged, signOut } from "firebase/auth";
 import { app, db } from "../shared/firebase.js";
 import { sendCode, cleanPhone, friendlyError } from "../app/account.js";
+import { buildLog, buildStats, lunchBoard, PER_LUNCH } from "../shared/tally.js";
+import { localInfo } from "../shared/schedule.js";
 
 const TZ = "America/Los_Angeles";
 const box = document.getElementById("ticket");
@@ -100,21 +102,45 @@ function askPhone(error = "") {
   };
 }
 
-function askCode(phone, confirmation, error = "") {
+const RESEND_AFTER = 15;
+
+function askCode(phone, confirmation, error = "", note = "", sentAt = Date.now()) {
   show("form", `
     <p class="where">OKT · JLIC UCLA</p>
     <h1 class="small">Check your texts</h1>
-    <p class="detail">We sent a 6-digit code to ${esc(prettyPhone(phone))}.</p>
+    <p class="detail">We sent a 6-digit code to ${esc(prettyPhone(phone))}. It can take a few seconds.</p>
+    ${note ? `<p class="note">${esc(note)}</p>` : ""}
     <form id="f" class="ask" novalidate>
       <label for="code">Code</label>
       <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required />
       ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
       <button class="btn" type="submit">Sign in</button>
+      <button class="btn ghost" type="button" id="resend" disabled></button>
       <button class="btn ghost" type="button" id="back">Use a different number</button>
     </form>`);
   const input = document.getElementById("code");
   input.focus();
   document.getElementById("back").onclick = () => askPhone();
+
+  // "Resend code" unlocks 15 seconds after the last code was sent.
+  const resend = document.getElementById("resend");
+  const countdown = () => {
+    const wait = RESEND_AFTER - Math.floor((Date.now() - sentAt) / 1000);
+    resend.disabled = wait > 0;
+    resend.textContent = wait > 0 ? `Resend code in ${wait}s` : "Resend code";
+  };
+  countdown();
+  clock = setInterval(countdown, 250);
+  resend.onclick = async () => {
+    clearInterval(clock);
+    resend.disabled = true;
+    resend.textContent = "Sending…";
+    try {
+      askCode(phone, await sendCode(phone), "", "We sent a new code. Use the newest one.");
+    } catch (err) {
+      askCode(phone, confirmation, friendlyError(err), "", Date.now());
+    }
+  };
   document.getElementById("f").onsubmit = async (e) => {
     e.preventDefault();
     e.submitter.disabled = true;
@@ -130,16 +156,51 @@ function askCode(phone, confirmation, error = "") {
 
 // ── Asking for a lunch ──
 
+// This person's lunches, counted the same way as the TV and the bot. Their minyanim can be
+// under their WhatsApp number (how the bot records votes) and their site account.
+async function myLunches(user) {
+  const digits = String(user.phoneNumber || "").replace(/\D/g, "");
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(digits))), (b) => b.toString(16).padStart(2, "0")).join("");
+  const keys = new Set([`wa_${hash.slice(0, 16)}`, user.uid]);
+  const [minyanim, signups, attendance, lunches] = await Promise.all(
+    ["tv/minyanim", "signups", "attendance", "lunches"].map(async (p) => (await get(ref(db, p))).val()),
+  );
+  const today = localInfo(Date.now(), TZ).dateKey;
+  const list = Array.isArray(minyanim) ? minyanim.filter(Boolean) : Object.values(minyanim || {});
+  const log = buildLog({ minyanim: list }, signups || {}, attendance || {}, today);
+  const rows = lunchBoard(buildStats(log, today).board, lunches || {}).filter((r) => keys.has(r.key));
+  const count = rows.reduce((n, r) => n + r.count, 0);
+  const free = rows.reduce((n, r) => n + r.free, 0);
+  const counted = rows.filter((r) => r.count > 0);
+  const toNext = counted.length ? Math.min(...counted.map((r) => r.toNext)) : PER_LUNCH;
+  return { count, free, toNext };
+}
+
 function ready(user, note = "") {
   show("form", `
     <p class="where">OKT · JLIC UCLA</p>
     <h1 class="small">Free lunch</h1>
     <p class="detail">Signed in as ${esc(prettyPhone(user.phoneNumber))}.</p>
+    <div class="mine" id="mine" aria-live="polite"><p class="mine-wait">Counting your minyanim…</p></div>
     ${note ? `<p class="note">${esc(note)}</p>` : ""}
     <button class="btn" id="go">Get my free lunch</button>
     <button class="btn ghost" id="out">Sign out</button>`);
   document.getElementById("out").onclick = () => signOut(auth);
   document.getElementById("go").onclick = () => claim(user);
+
+  myLunches(user)
+    .then(({ count, free, toNext }) => {
+      const el = document.getElementById("mine");
+      if (!el) return; // moved on to another screen
+      el.innerHTML = `
+        <div class="mine-num"><span class="big">${free}</span><span>free ${free === 1 ? "lunch" : "lunches"}</span></div>
+        <div class="mine-num"><span class="big">${toNext}</span><span>more ${toNext === 1 ? "minyan" : "minyanim"} to your next lunch</span></div>
+        <p class="mine-foot">You've been to ${count} ${count === 1 ? "minyan" : "minyanim"}.</p>`;
+    })
+    .catch(() => {
+      const el = document.getElementById("mine");
+      if (el) el.innerHTML = "";
+    });
 }
 
 function claim(user) {
