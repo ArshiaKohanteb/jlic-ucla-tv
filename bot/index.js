@@ -339,10 +339,7 @@ async function start() {
 
 status({ state: "starting" });
 // Lunches asked for on the website: no WhatsApp involved, so this runs whether or not the bot
-// is linked. The phone number comes from the person's Google sign-in. (The local test has no
-// sign-in accounts, so there it reads a test number from the request.)
-watchWebLunches(db, async (uid) => (EMULATOR
-  ? (await db.ref(`lunchRequests/${uid}/testPhone`).get()).val()
-  : (await getAuth().getUser(uid).catch(() => null))?.phoneNumber || null), log);
+// is linked. A site account with that phone number counts too.
+watchWebLunches(db, async (phone) => (await directory()).byPhone.get(String(phone || "").replace(/\D/g, "")) || null, log);
 start().catch((e) => { log.error(e, "start"); process.exit(1); });
 process.on("unhandledRejection", (e) => log.error(e, "unhandled"));

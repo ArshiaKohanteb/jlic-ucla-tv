@@ -1,22 +1,20 @@
 // Free lunches on the website: uclaminyan.com/lunch/
 //
-// Without a ticket in the link, people sign in with their phone number (Google texts a code)
-// and press "Get my free lunch". The page asks for one at /lunchRequests/{their account}; the
-// WhatsApp bot's server checks their minyanim, uses up a lunch and answers with a ticket, the
-// same as messaging the bot "lunch". The number counts as theirs because Google checked it.
+// Without a ticket in the link, people type the phone number they use for WhatsApp and press
+// "Get my free lunch". The page asks at /lunchRequests/{random id} = { at, phone }; the WhatsApp
+// bot's server checks that number's minyanim, uses up a lunch and answers with a ticket, the
+// same as messaging the bot "lunch". There's no text-message code: we trust people to type
+// their own number. The number is remembered on the phone, so next time it's one tap.
 //
 // With one (uclaminyan.com/lunch/#<ticket>) it shows the ticket. Staff at OKT check two things:
 // it says today, and the clock is ticking (a screenshot doesn't move). It stops being valid 20
 // minutes after it was asked for.
 import "./lunch.css";
 import { get, ref, set, onValue } from "firebase/database";
-import { getAuth, onAuthStateChanged, signOut } from "firebase/auth";
-import { app, db } from "../shared/firebase.js";
-import { sendCode, cleanPhone, friendlyError } from "../app/account.js";
+import { db } from "../shared/firebase.js";
 
 const TZ = "America/Los_Angeles";
 const box = document.getElementById("ticket");
-const auth = getAuth(app);
 
 const fmt = (ms, opts) => new Intl.DateTimeFormat("en-US", { timeZone: TZ, ...opts }).format(new Date(ms));
 const dayOf = (ms) => fmt(ms, { year: "numeric", month: "2-digit", day: "2-digit" });
@@ -71,95 +69,62 @@ async function showTicket(token) {
   clock = setInterval(tick, 250);
 }
 
-// ── Signing in with a phone number ──
+// ── Asking for a lunch ──
 
-function askPhone(error = "") {
+const SAVED = "jlic-lunch-phone";
+const savedPhone = () => { try { return localStorage.getItem(SAVED) || ""; } catch { return ""; } };
+const remember = (p) => { try { localStorage.setItem(SAVED, p); } catch { /* private window */ } };
+
+// Any way someone types it, as +1XXXXXXXXXX (or +country… for longer numbers).
+function cleanPhone(v) {
+  const d = String(v || "").replace(/\D/g, "");
+  if (d.length === 10) return "+1" + d;
+  if (d.length === 11 && d[0] === "1") return "+" + d;
+  return d.length > 11 && d.length <= 15 ? "+" + d : "";
+}
+
+function askPhone(error = "", note = "") {
+  const saved = savedPhone();
   show("form", `
     <p class="where">OKT · JLIC UCLA</p>
     <h1 class="small">Free lunch</h1>
-    <p class="detail">Every 3 minyanim earns a free lunch at OKT. Sign in with the phone number you use for WhatsApp.</p>
+    <p class="detail">Every 3 minyanim earns a free lunch at OKT. Enter the phone number you use for WhatsApp.</p>
+    ${note ? `<p class="note">${esc(note)}</p>` : ""}
     <form id="f" class="ask" novalidate>
       <label for="phone">Phone number</label>
-      <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(310) 555-0123" required />
+      <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(310) 555-0123" value="${esc(prettyPhone(saved))}" required />
       ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
-      <button class="btn" type="submit">Text me a code</button>
+      <button class="btn" type="submit">Get my free lunch</button>
     </form>`);
   const input = document.getElementById("phone");
-  input.focus();
-  document.getElementById("f").onsubmit = async (e) => {
+  if (!saved) input.focus();
+  document.getElementById("f").onsubmit = (e) => {
     e.preventDefault();
     const phone = cleanPhone(input.value);
     if (!phone) return askPhone("Enter your 10-digit phone number.");
-    e.submitter.disabled = true;
-    e.submitter.textContent = "Sending…";
-    try {
-      askCode(phone, await sendCode(phone));
-    } catch (err) {
-      askPhone(friendlyError(err));
-    }
+    claim(phone);
   };
 }
 
-function askCode(phone, confirmation, error = "") {
-  show("form", `
-    <p class="where">OKT · JLIC UCLA</p>
-    <h1 class="small">Check your texts</h1>
-    <p class="detail">We sent a 6-digit code to ${esc(prettyPhone(phone))}.</p>
-    <form id="f" class="ask" novalidate>
-      <label for="code">Code</label>
-      <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required />
-      ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
-      <button class="btn" type="submit">Sign in</button>
-      <button class="btn ghost" type="button" id="back">Use a different number</button>
-    </form>`);
-  const input = document.getElementById("code");
-  input.focus();
-  document.getElementById("back").onclick = () => askPhone();
-  document.getElementById("f").onsubmit = async (e) => {
-    e.preventDefault();
-    e.submitter.disabled = true;
-    e.submitter.textContent = "Checking…";
-    try {
-      await confirmation.confirm(input.value.replace(/\D/g, ""));
-      // onAuthStateChanged takes it from here.
-    } catch (err) {
-      askCode(phone, confirmation, friendlyError(err));
-    }
-  };
-}
-
-// ── Asking for a lunch ──
-
-function ready(user, note = "") {
-  show("form", `
-    <p class="where">OKT · JLIC UCLA</p>
-    <h1 class="small">Free lunch</h1>
-    <p class="detail">Signed in as ${esc(prettyPhone(user.phoneNumber))}.</p>
-    ${note ? `<p class="note">${esc(note)}</p>` : ""}
-    <button class="btn" id="go">Get my free lunch</button>
-    <button class="btn ghost" id="out">Sign out</button>`);
-  document.getElementById("out").onclick = () => signOut(auth);
-  document.getElementById("go").onclick = () => claim(user);
-}
-
-function claim(user) {
+function claim(phone) {
   message("loading", "Getting your lunch…", "This takes a few seconds.");
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(15)), (b) => b.toString(16).padStart(2, "0")).join("");
   const at = Date.now();
-  const req = ref(db, `lunchRequests/${user.uid}`);
   let stop = () => {};
-  const giveUp = setTimeout(() => { stop(); ready(user, "The lunch service isn't answering right now. Try again in a minute."); }, 30_000);
-  set(req, { at })
+  const giveUp = setTimeout(() => { stop(); askPhone("", "The lunch service isn't answering right now. Try again in a minute."); }, 30_000);
+  set(ref(db, `lunchRequests/${id}`), { at, phone })
     .then(() => {
-      stop = onValue(ref(db, `lunchRequests/${user.uid}/result`), (snap) => {
+      stop = onValue(ref(db, `lunchRequests/${id}/result`), (snap) => {
         const r = snap.val();
-        if (!r || r.for !== at) return;
+        if (!r) return;
         clearTimeout(giveUp);
         stop();
+        remember(phone);
         if (r.ticket) location.hash = r.ticket;
-        else ready(user, r.message || "No free lunch right now.");
+        else askPhone("", r.message || "No free lunch right now.");
       });
     })
-    .catch(() => { clearTimeout(giveUp); ready(user, "Couldn't ask for a lunch. Check your connection and try again."); });
+    .catch(() => { clearTimeout(giveUp); askPhone("", "Couldn't ask for a lunch. Check your connection and try again."); });
 }
 
 // ── Which screen ──
@@ -167,12 +132,8 @@ function claim(user) {
 function route() {
   const token = location.hash.replace(/^#/, "").trim();
   if (token) return showTicket(token);
-  const user = auth.currentUser;
-  if (user?.phoneNumber) return ready(user);
-  if (user) return message("bad", "This account doesn't have a phone number.", "Sign out and sign in with your phone number.", `<button class="btn ghost" id="out">Sign out</button>`), (document.getElementById("out").onclick = () => signOut(auth));
   askPhone();
 }
 
-let started = false;
-onAuthStateChanged(auth, () => { started = true; route(); });
-window.addEventListener("hashchange", () => started && route());
+route();
+window.addEventListener("hashchange", route);

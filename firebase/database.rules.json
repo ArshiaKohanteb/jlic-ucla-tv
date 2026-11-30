@@ -78,11 +78,14 @@
       }
     },
     "lunchRequests": {
-      "$uid": {
-        ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && auth.uid === $uid && auth.token.phone_number != null",
-        ".validate": "newData.hasChildren(['at']) && newData.child('at').isNumber() && newData.child('at').val() <= now + 60000",
+      "$id": {
+        ".read": true,
+        ".write": "!data.exists() && newData.exists()",
+        ".validate": "$id.length >= 20 && $id.length <= 40 && newData.hasChildren(['at', 'phone']) && newData.child('at').isNumber() && newData.child('at').val() <= now + 60000 && newData.child('at').val() >= now - 60000 && newData.child('phone').isString() && newData.child('phone').val().matches(/^\\+[0-9]{10,15}$/)",
         "at": {
+          ".validate": true
+        },
+        "phone": {
           ".validate": true
         },
         "$other": {

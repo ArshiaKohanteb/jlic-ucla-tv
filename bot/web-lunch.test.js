@@ -25,7 +25,7 @@ test("the same keys the bot records votes under", () => {
 test("a website request uses a lunch from the WhatsApp record", async () => {
   const db = fakeDb({ tv: { minyanim: [] }, signups: {}, lunches: { wa_7bd6876105ec2009: { used: 1, name: "Etai T.", extra: 3 } } });
   const now = Date.parse("2026-11-30T12:00:00-08:00");
-  const r = await webLunch(db, "uidA", "+18184476105", now);
+  const r = await webLunch(db, "+18184476105", "uidA", now);
   assert.ok(r.ticket);
   assert.equal(r.left, 1);
   assert.equal(db.data.lunches.wa_7bd6876105ec2009.used, 2);
@@ -34,6 +34,6 @@ test("a website request uses a lunch from the WhatsApp record", async () => {
 
 test("no lunches, or no phone", async () => {
   const db = fakeDb({ tv: { minyanim: [] }, signups: {}, lunches: {} });
-  assert.match((await webLunch(db, "uidB", "+13105550123")).message, /don't see any minyanim/);
-  assert.match((await webLunch(db, "uidB", null)).message, /Sign in with your phone/);
+  assert.match((await webLunch(db, "+13105550123", "uidB")).message, /don't see any minyanim/);
+  assert.match((await webLunch(db, "", null)).message, /Enter your phone number/);
 });
