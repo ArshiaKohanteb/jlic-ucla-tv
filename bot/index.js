@@ -104,8 +104,10 @@ async function onPollCreated(sock, msg, poll) {
     creators: authors(sock, msg.key),
     secret: Buffer.from(msg.message?.messageContextInfo?.messageSecret || []).toString("base64"),
   };
+  status({ lastPollSeen: question.slice(0, 120), lastPollSeenAt: Date.now() });
   if (!plan) {
     await pollRef(msg.key.id).set(record);
+    status({ lastPollIgnored: question.slice(0, 120) });
     return log.info({ question }, "poll isn't about a minyan; ignoring it");
   }
 
@@ -259,10 +261,23 @@ async function onVote(sock, msg, update) {
   status({ lastVote: `${name} · ${poll.question}`, lastVoteAt: Date.now() });
 }
 
+// What the bot has seen in the group, for the dashboard: written at most once a minute each.
+const noted = {};
+function note(key, patch) {
+  if (Date.now() - (noted[key] || 0) < 60_000) return;
+  noted[key] = Date.now();
+  status(patch);
+}
+
 async function handle(sock, msg, fresh = false) {
   try {
     const chat = msg.key?.remoteJid;
     const content = normalizeMessageContent(msg.message);
+    // A group message WhatsApp wouldn't let us decrypt (no keys for this device yet).
+    if (!content && isJidGroup(chat) && msg.messageStubType && (await isMinyanGroup(sock, chat))) {
+      note("undecryptable", { undecryptableAt: Date.now(), undecryptableWhy: String(msg.messageStubParameters?.[0] || "no keys") });
+      return;
+    }
     if (!content) return;
     // Lunch requests: only new messages (never ones replayed when the bot links), sent to it.
     if (!isJidGroup(chat) && !msg.key.fromMe && (isPnUser(chat) || isLidUser(chat))) {
@@ -270,6 +285,7 @@ async function handle(sock, msg, fresh = false) {
       return;
     }
     if (!(await isMinyanGroup(sock, chat))) return;
+    if (fresh) note("message", { lastMessageAt: Date.now() });
     if (Number(msg.messageTimestamp || 0) * 1000 < Date.now() - 3 * DAY) return;
     const poll = content.pollCreationMessage || content.pollCreationMessageV2 || content.pollCreationMessageV3 || content.pollCreationMessageV4 || content.pollCreationMessageV5;
     if (poll) return await onPollCreated(sock, { ...msg, message: { ...content, messageContextInfo: msg.message?.messageContextInfo || content.messageContextInfo } }, poll);
@@ -339,7 +355,9 @@ async function start() {
   });
 }
 
-status({ state: "starting" });
+status({ state: "starting", alive: Date.now() });
+// A heartbeat, so the dashboard can tell a running bot from one that stopped.
+setInterval(() => status({ alive: Date.now() }), 2 * 60_000);
 // Lunches asked for on the website: no WhatsApp involved, so this runs whether or not the bot
 // is linked. The phone number comes from the person's Google sign-in. (The local test has no
 // sign-in accounts, so there it reads a test number from the request.)

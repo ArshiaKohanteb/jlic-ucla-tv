@@ -139,7 +139,9 @@ Then post a fresh poll in the group; polls from before the bot joined aren't see
   ```bash
   cd ~/jlic-ucla-tv && git pull && cd bot && npm ci --omit=dev && sudo systemctl restart minyan-bot
   ```
-- **Is it running?** `systemctl status minyan-bot`, or the WhatsApp card on the dashboard.
+- **Is it running?** `systemctl status minyan-bot`, or the WhatsApp card on the dashboard: it
+  shows when the bot last checked in (every 2 minutes), and the last group message and poll it saw.
+- **Watch it live:** `journalctl -u minyan-bot -f`. Post a test poll and look for "minyan poll".
 - **Unlinked?** The log says "logged out". Run the step 6 command and scan again.
 - **Keep it linked:** WhatsApp logs out linked devices if the bot's phone hasn't been online
   for about 14 days. Open WhatsApp on that phone every week or so.

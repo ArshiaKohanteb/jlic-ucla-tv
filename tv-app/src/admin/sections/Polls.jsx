@@ -273,20 +273,33 @@ const ago = (ms) => {
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hr ago` : `${Math.round(m / 1440)} days ago`;
 };
 
+function useNowMinute() {
+  const [t, setT] = useState(Date.now());
+  useEffect(() => { const i = setInterval(() => setT(Date.now()), 60_000); return () => clearInterval(i); }, []);
+  return t;
+}
+
 // The bot that reads votes in the WhatsApp group (see bot/README.md).
 function WhatsApp() {
   const [s, setS] = useState(undefined);
   useEffect(() => (isDemo() ? setS(null) : onValue(ref(db, "waBot/status"), (x) => setS(x.val()), () => setS(null))), []);
+  const now = useNowMinute();
   if (!s) return null; // only once the bot has been set up
-  const fresh = s?.at && Date.now() - s.at < 10 * 60_000;
-  const state = !s ? "off" : s.state === "online" ? "online" : s.state === "pairing" && fresh ? "pairing" : s.state === "logged-out" ? "logged-out" : "off";
+  const fresh = s?.at && now - s.at < 10 * 60_000;
+  // The bot checks in every 2 minutes; a bot from before the heartbeat has no `alive`.
+  const running = s.alive ? now - s.alive < 6 * 60_000 : null;
+  const state = running === false ? "stopped" : s.state === "online" ? "online" : s.state === "pairing" && fresh ? "pairing" : s.state === "logged-out" ? "logged-out" : "off";
   return (
     <Card title="WhatsApp" subtitle="Votes in the group's polls count here, live" icon={MessageCircle}>
       {state === "online" && (
         <div className="wa">
           <p><b>Reading {s.groups?.length ? s.groups.join(", ") : "no group yet"}</b></p>
           {!s.groups?.length && <p className="hint">Add the bot's number (+{s.phone}) to the minyan group.</p>}
+          <p className="hint">{running ? `Checked in ${ago(s.alive)}` : "Can't tell if it's still running: it was started before it reported a heartbeat. Restart it on the server to update it."}</p>
+          <p className="hint">Last group message seen: {s.lastMessageAt ? ago(s.lastMessageAt) : "none yet"}</p>
+          <p className="hint">Last poll seen: {s.lastPollSeen ? `${s.lastPollSeen}, ${ago(s.lastPollSeenAt)}${s.lastPollIgnored === s.lastPollSeen ? " (not a minyan poll, ignored)" : ""}` : "none yet"}</p>
           {s.lastVote && <p className="hint">Last vote: {s.lastVote}{s.lastVoteAt ? `, ${ago(s.lastVoteAt)}` : ""}</p>}
+          {s.undecryptableAt && now - s.undecryptableAt < 2 * 86_400_000 && <p className="hint wa-warn">Some group messages couldn't be read {ago(s.undecryptableAt)} ({s.undecryptableWhy}). Unlink the bot in WhatsApp → Linked devices and link it again.</p>}
           <p className="hint">Post a WhatsApp poll that names the minyan and day, like "Shacharit tomorrow?", with the times or Yes and No as options.</p>
         </div>
       )}
@@ -301,6 +314,7 @@ function WhatsApp() {
         </div>
       )}
       {state === "logged-out" && <p className="hint">The bot was unlinked. It will show a new code here in a moment.</p>}
+      {state === "stopped" && <p className="hint wa-warn"><b>The bot stopped.</b> Last check-in {ago(s.alive)}. Restart it on the server: bot/HOSTING-GCP.md, "Day to day".</p>}
       {state === "off" && <p className="hint">{s ? `The bot isn't running (last seen ${ago(s.at)}).` : "The bot isn't set up yet."} Setup is in bot/README.md.</p>}
     </Card>
   );

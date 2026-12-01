@@ -487,6 +487,7 @@ form .access-pick { padding-left: 0; }
 .au-main b { display: block; font-weight: 800; }
 .au-main span { color: var(--muted); font-size: 14px; }
 .wa { display: grid; gap: 6px; }
+.wa-warn { color: #B4511E; font-weight: 600; }
 .wa-pick { cursor: pointer; justify-self: start; }
 .wa-group { display: grid; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--bg); }
 .wa-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
